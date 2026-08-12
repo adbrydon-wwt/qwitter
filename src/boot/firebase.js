@@ -1,12 +1,11 @@
-import firebase from "firebase/app"
-import "firebase/firestore"
+import { initializeApp } from 'firebase/app'
+import { getFirestore } from 'firebase/firestore'
 
 const firebaseConfig = {
   // YOUR CONFIG HERE
 }
 
-firebase.initializeApp(firebaseConfig)
+const app = initializeApp(firebaseConfig)
+const db = getFirestore(app)
 
-let db = firebase.firestore()
-
-export default db
+export { db }
