@@ -61,7 +61,7 @@
                 <strong>Danny Connell</strong>
                 <span class="text-grey-7">
                   @danny__connell 
-                  <br class="lt-md">&bull; {{ qweet.date | relativeDate }}
+                  <br class="lt-md">&bull; {{ relativeDate(qweet.date) }}
                 </span>
               </q-item-label>
               <q-item-label class="qweet-content text-body1">{{ qweet.content }}</q-item-label>
@@ -106,7 +106,11 @@
 </template>
 
 <script>
-import db from 'src/boot/firebase'
+import { db } from 'src/boot/firebase'
+import {
+  collection, addDoc, deleteDoc, updateDoc,
+  doc, query, orderBy, onSnapshot
+} from 'firebase/firestore'
 import { formatDistance } from 'date-fns'
 
 export default {
@@ -114,83 +118,71 @@ export default {
   data() {
     return {
       newQweetContent: '',
-      qweets: [
-        // {
-        //   id: 'ID1',
-        //   content: 'Be your own hero, its cheaper than a movie ticket.',
-        //   date: 1611653238221,
-        //   liked: false
-        // },
-        // {
-        //   id: 'ID2',
-        //   content: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed feugiat justo id viverra consequat. Integer feugiat lorem faucibus est ornare scelerisque. Donec tempus, nunc vitae semper sagittis, odio magna semper ipsum, et laoreet sapien mauris vitae arcu.',
-        //   date: 1611653252444,
-        //   liked: true
-        // },
-      ]
+      qweets: [],
+      unsubscribe: null
     }
   },
   methods: {
-    addNewQweet() {
-      let newQweet = {
+    async addNewQweet() {
+      const newQweet = {
         content: this.newQweetContent,
         date: Date.now(),
         liked: false
       }
-      // this.qweets.unshift(newQweet)
-      db.collection('qweets').add(newQweet).then(function(docRef) {
+      try {
+        const docRef = await addDoc(collection(db, 'qweets'), newQweet)
         console.log('Document written with ID: ', docRef.id)
-      }).catch(function(error) {
+      } catch (error) {
         console.error('Error adding document: ', error)
-      })
+      }
       this.newQweetContent = ''
     },
-    deleteQweet(qweet) {
-      db.collection('qweets').doc(qweet.id).delete().then(function() {
-        console.log('Document successfully deleted!');
-      }).catch(function(error) {
-        console.error('Error removing document: ', error);
-      })
+    async deleteQweet(qweet) {
+      try {
+        await deleteDoc(doc(db, 'qweets', qweet.id))
+        console.log('Document successfully deleted!')
+      } catch (error) {
+        console.error('Error removing document: ', error)
+      }
     },
-    toggleLiked(qweet) {
-      db.collection('qweets').doc(qweet.id).update({
-        liked: !qweet.liked
-      })
-      .then(function() {
+    async toggleLiked(qweet) {
+      try {
+        await updateDoc(doc(db, 'qweets', qweet.id), {
+          liked: !qweet.liked
+        })
         console.log('Document successfully updated!')
-      })
-      .catch(function(error) {
-        // The document probably doesn't exist.
+      } catch (error) {
         console.error('Error updating document: ', error)
-      })
-    }
-  },
-  filters: {
+      }
+    },
     relativeDate(value) {
-      return formatDistance(value, new Date())
+      return formatDistance(value, new Date(), { addSuffix: true })
     }
   },
   mounted() {
-    db.collection('qweets').orderBy('date').onSnapshot(snapshot => {
+    const q = query(collection(db, 'qweets'), orderBy('date', 'desc'))
+    this.unsubscribe = onSnapshot(q, snapshot => {
       snapshot.docChanges().forEach(change => {
-        let qweetChange = change.doc.data()
-        qweetChange.id = change.doc.id
+        const qweetChange = { ...change.doc.data(), id: change.doc.id }
         if (change.type === 'added') {
           console.log('New qweet: ', qweetChange)
           this.qweets.unshift(qweetChange)
         }
         if (change.type === 'modified') {
           console.log('Modified qweet: ', qweetChange)
-          let index = this.qweets.findIndex(qweet => qweet.id === qweetChange.id)
-          Object.assign(this.qweets[index], qweetChange)
+          const index = this.qweets.findIndex(qweet => qweet.id === qweetChange.id)
+          if (index !== -1) Object.assign(this.qweets[index], qweetChange)
         }
         if (change.type === 'removed') {
           console.log('Removed qweet: ', qweetChange)
-          let index = this.qweets.findIndex(qweet => qweet.id === qweetChange.id)
-          this.qweets.splice(index, 1)
+          const index = this.qweets.findIndex(qweet => qweet.id === qweetChange.id)
+          if (index !== -1) this.qweets.splice(index, 1)
         }
       })
     })
+  },
+  beforeUnmount() {
+    if (this.unsubscribe) this.unsubscribe()
   }
 }
 </script>

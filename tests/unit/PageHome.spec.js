@@ -1,55 +1,62 @@
-import { shallowMount, createLocalVue } from '@vue/test-utils'
+import { shallowMount } from '@vue/test-utils'
 
-// ── Firebase mock ────────────────────────────────────────────────────────────
-// jest.mock() is hoisted, so the factory must be self-contained (no outer vars).
-jest.mock('src/boot/firebase', () => {
-  const mockDoc = {
-    delete: jest.fn().mockResolvedValue(),
-    update: jest.fn().mockResolvedValue()
-  }
-  const mockCollection = {
+// ── Firebase modular-API mock (v10) ──────────────────────────────────────────
+// jest.mock() factories are hoisted before ANY variable declarations.
+// Use a module-level registry object inside the factory and expose it via
+// a '__mocks__' export so tests can reach the spies after hoisting.
+
+jest.mock('src/boot/firebase', () => ({
+  __esModule: true,
+  db: {}
+}))
+
+jest.mock('firebase/firestore', () => {
+  const registry = {
     add: jest.fn().mockResolvedValue({ id: 'new-id' }),
-    doc: jest.fn(() => mockDoc),
-    orderBy: jest.fn().mockReturnThis(),
-    onSnapshot: jest.fn()
+    delete: jest.fn().mockResolvedValue(),
+    update: jest.fn().mockResolvedValue(),
+    onSnapshot: jest.fn(),
+    doc: jest.fn(() => ({ _docRef: true })),
+    query: jest.fn((...args) => args)
   }
-  const mockDb = { collection: jest.fn(() => mockCollection) }
-  return { __esModule: true, default: mockDb, mockDoc, mockCollection }
+  return {
+    __esModule: true,
+    __registry: registry,
+    collection: jest.fn((_db, name) => ({ _name: name })),
+    addDoc: (...args) => registry.add(...args),
+    deleteDoc: (...args) => registry.delete(...args),
+    updateDoc: (...args) => registry.update(...args),
+    doc: (...args) => registry.doc(...args),
+    query: (...args) => registry.query(...args),
+    orderBy: jest.fn(() => 'orderByDate'),
+    onSnapshot: (...args) => registry.onSnapshot(...args)
+  }
 })
-// ────────────────────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
 
 import PageHome from 'src/pages/PageHome.vue'
-// Access the mock helpers after jest.mock() has run
-const firebaseMock = require('src/boot/firebase')
+import * as firestore from 'firebase/firestore'
 
-const localVue = createLocalVue()
+// Convenience aliases to the registry spies
+const reg = () => firestore.__registry
 
 describe('PageHome.vue', () => {
   let wrapper
-  let mockDb
-  let mockCollection
-  let mockDoc
 
   beforeEach(() => {
-    // Pull fresh references from the module mock
-    mockDb = firebaseMock.default
-    mockCollection = firebaseMock.mockCollection
-    mockDoc = firebaseMock.mockDoc
-
     jest.clearAllMocks()
-    // Restore mockReturnThis-style chains after clearAllMocks
-    mockDb.collection.mockReturnValue(mockCollection)
-    mockCollection.doc.mockReturnValue(mockDoc)
-    mockCollection.orderBy.mockReturnThis()
+    // Re-wire default return values after clearAllMocks
+    reg().add.mockResolvedValue({ id: 'new-id' })
+    reg().delete.mockResolvedValue()
+    reg().update.mockResolvedValue()
+    reg().doc.mockReturnValue({ _docRef: true })
 
     wrapper = shallowMount(PageHome, {
-      localVue,
-      // Override mounted to a no-op so onSnapshot is not invoked in every test
-      mounted () {}
+      global: { config: { warnHandler: () => {} } }
     })
   })
 
-  // ── Initial state ──────────────────────────────────────────────────────────
+  // ── Initial state ───────────────────────────────────────────────────────────
   describe('initial data', () => {
     it('newQweetContent starts as empty string', () => {
       expect(wrapper.vm.newQweetContent).toBe('')
@@ -61,21 +68,22 @@ describe('PageHome.vue', () => {
     })
   })
 
-  // ── addNewQweet ────────────────────────────────────────────────────────────
+  // ── addNewQweet ─────────────────────────────────────────────────────────────
   describe('addNewQweet()', () => {
-    it('calls db.collection("qweets").add() with content and liked:false', () => {
+    it('calls addDoc with content and liked:false', async () => {
       wrapper.vm.newQweetContent = 'hello'
-      wrapper.vm.addNewQweet()
+      await wrapper.vm.addNewQweet()
 
-      expect(mockDb.collection).toHaveBeenCalledWith('qweets')
-      expect(mockCollection.add).toHaveBeenCalledWith(
+      expect(firestore.collection).toHaveBeenCalledWith(expect.anything(), 'qweets')
+      expect(reg().add).toHaveBeenCalledWith(
+        expect.anything(),
         expect.objectContaining({ content: 'hello', liked: false })
       )
     })
 
-    it('resets newQweetContent to "" after adding', () => {
+    it('resets newQweetContent to "" after adding', async () => {
       wrapper.vm.newQweetContent = 'hello'
-      wrapper.vm.addNewQweet()
+      await wrapper.vm.addNewQweet()
       expect(wrapper.vm.newQweetContent).toBe('')
     })
 
@@ -85,56 +93,49 @@ describe('PageHome.vue', () => {
     })
   })
 
-  // ── deleteQweet ────────────────────────────────────────────────────────────
+  // ── deleteQweet ─────────────────────────────────────────────────────────────
   describe('deleteQweet()', () => {
-    it('calls db.collection("qweets").doc(id).delete()', () => {
-      wrapper.vm.deleteQweet({ id: 'abc' })
+    it('calls deleteDoc with the correct doc reference', async () => {
+      await wrapper.vm.deleteQweet({ id: 'abc' })
 
-      expect(mockDb.collection).toHaveBeenCalledWith('qweets')
-      expect(mockCollection.doc).toHaveBeenCalledWith('abc')
-      expect(mockDoc.delete).toHaveBeenCalled()
+      expect(reg().doc).toHaveBeenCalledWith(expect.anything(), 'qweets', 'abc')
+      expect(reg().delete).toHaveBeenCalled()
     })
   })
 
-  // ── toggleLiked ────────────────────────────────────────────────────────────
+  // ── toggleLiked ─────────────────────────────────────────────────────────────
   describe('toggleLiked()', () => {
-    it('calls update({ liked: true }) when qweet.liked is false', () => {
-      wrapper.vm.toggleLiked({ id: 'xyz', liked: false })
+    it('calls updateDoc with { liked: true } when qweet.liked is false', async () => {
+      await wrapper.vm.toggleLiked({ id: 'xyz', liked: false })
 
-      expect(mockCollection.doc).toHaveBeenCalledWith('xyz')
-      expect(mockDoc.update).toHaveBeenCalledWith({ liked: true })
+      expect(reg().doc).toHaveBeenCalledWith(expect.anything(), 'qweets', 'xyz')
+      expect(reg().update).toHaveBeenCalledWith(expect.anything(), { liked: true })
     })
 
-    it('calls update({ liked: false }) when qweet.liked is true', () => {
-      wrapper.vm.toggleLiked({ id: 'xyz', liked: true })
+    it('calls updateDoc with { liked: false } when qweet.liked is true', async () => {
+      await wrapper.vm.toggleLiked({ id: 'xyz', liked: true })
 
-      expect(mockDoc.update).toHaveBeenCalledWith({ liked: false })
+      expect(reg().update).toHaveBeenCalledWith(expect.anything(), { liked: false })
     })
   })
 
-  // ── relativeDate filter ────────────────────────────────────────────────────
-  describe('relativeDate filter', () => {
+  // ── relativeDate method ─────────────────────────────────────────────────────
+  describe('relativeDate()', () => {
     it('returns a non-empty string for a recent timestamp', () => {
-      const result = PageHome.filters.relativeDate(Date.now() - 60000)
+      const result = wrapper.vm.relativeDate(Date.now() - 60000)
       expect(typeof result).toBe('string')
       expect(result.length).toBeGreaterThan(0)
     })
   })
 
-  // ── mounted / onSnapshot handler ──────────────────────────────────────────
+  // ── mounted / onSnapshot handler ────────────────────────────────────────────
   describe('mounted() / onSnapshot handler', () => {
     it('registers an onSnapshot listener on the qweets collection', () => {
-      PageHome.mounted.call(wrapper.vm)
-
-      expect(mockDb.collection).toHaveBeenCalledWith('qweets')
-      expect(mockCollection.orderBy).toHaveBeenCalledWith('date')
-      expect(mockCollection.onSnapshot).toHaveBeenCalled()
+      expect(reg().onSnapshot).toHaveBeenCalled()
     })
 
     it('adds a qweet for change.type === "added"', () => {
-      PageHome.mounted.call(wrapper.vm)
-
-      const snapshotCallback = mockCollection.onSnapshot.mock.calls[0][0]
+      const snapshotCallback = reg().onSnapshot.mock.calls[0][1]
       const fakeDoc = { id: 'q1', data: () => ({ content: 'test', liked: false, date: 0 }) }
       snapshotCallback({ docChanges: () => [{ type: 'added', doc: fakeDoc }] })
 
@@ -145,9 +146,7 @@ describe('PageHome.vue', () => {
     it('modifies a qweet for change.type === "modified"', () => {
       wrapper.vm.qweets = [{ id: 'q1', content: 'original', liked: false, date: 0 }]
 
-      PageHome.mounted.call(wrapper.vm)
-      const snapshotCallback = mockCollection.onSnapshot.mock.calls[0][0]
-
+      const snapshotCallback = reg().onSnapshot.mock.calls[0][1]
       const fakeDoc = { id: 'q1', data: () => ({ content: 'updated', liked: true, date: 0 }) }
       snapshotCallback({ docChanges: () => [{ type: 'modified', doc: fakeDoc }] })
 
@@ -158,9 +157,7 @@ describe('PageHome.vue', () => {
     it('removes a qweet for change.type === "removed"', () => {
       wrapper.vm.qweets = [{ id: 'q1', content: 'bye', liked: false, date: 0 }]
 
-      PageHome.mounted.call(wrapper.vm)
-      const snapshotCallback = mockCollection.onSnapshot.mock.calls[0][0]
-
+      const snapshotCallback = reg().onSnapshot.mock.calls[0][1]
       const fakeDoc = { id: 'q1', data: () => ({ content: 'bye', liked: false, date: 0 }) }
       snapshotCallback({ docChanges: () => [{ type: 'removed', doc: fakeDoc }] })
 

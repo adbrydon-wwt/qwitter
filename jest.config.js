@@ -1,15 +1,15 @@
 module.exports = {
-  testEnvironment: 'jsdom',
+  testEnvironment: 'jest-environment-jsdom',
   transform: {
-    '^.+\\.vue$': 'vue-jest',
+    '^.+\\.vue$': '@vue/vue3-jest',
     '^.+\\.js$': '<rootDir>/tests/babel-transformer.js'
   },
   globals: {
+    // @vue/vue3-jest reads vueJestConfig from globals['vue-jest']
+    // Path must be relative (no <rootDir> token) since vue-jest resolves it via process.cwd()
     'vue-jest': {
       transform: {
-        // Tell vue-jest to use our custom babel transformer for js script blocks
-        // (use absolute path since vue-jest resolves this itself, not via Jest)
-        'js': './tests/babel-transformer.js'
+        js: './tests/babel-transformer.js'
       }
     }
   },

@@ -5,9 +5,16 @@
  */
 const babelJest = require('babel-jest')
 
-module.exports = babelJest.createTransformer({
-  configFile: false,
-  presets: [
-    ['@babel/preset-env', { targets: { node: 'current' } }]
-  ]
-})
+module.exports = babelJest.default
+  ? babelJest.default.createTransformer({
+      configFile: false,
+      presets: [
+        ['@babel/preset-env', { targets: { node: 'current' } }]
+      ]
+    })
+  : babelJest.createTransformer({
+      configFile: false,
+      presets: [
+        ['@babel/preset-env', { targets: { node: 'current' } }]
+      ]
+    })

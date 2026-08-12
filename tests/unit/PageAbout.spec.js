@@ -1,7 +1,5 @@
-import { shallowMount, createLocalVue } from '@vue/test-utils'
+import { shallowMount } from '@vue/test-utils'
 import PageAbout from 'src/pages/PageAbout.vue'
-
-const localVue = createLocalVue()
 
 describe('PageAbout.vue', () => {
   it('has the correct component name', () => {
@@ -10,7 +8,9 @@ describe('PageAbout.vue', () => {
 
   it('renders without throwing', () => {
     expect(() => {
-      shallowMount(PageAbout, { localVue })
+      shallowMount(PageAbout, {
+        global: { config: { warnHandler: () => {} } }
+      })
     }).not.toThrow()
   })
 })

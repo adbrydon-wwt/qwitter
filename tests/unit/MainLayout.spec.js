@@ -1,16 +1,14 @@
-import { shallowMount, createLocalVue } from '@vue/test-utils'
+import { shallowMount } from '@vue/test-utils'
 import MainLayout from 'src/layouts/MainLayout.vue'
-
-const localVue = createLocalVue()
 
 describe('MainLayout.vue', () => {
   let wrapper
 
   beforeEach(() => {
     wrapper = shallowMount(MainLayout, {
-      localVue,
-      mocks: {
-        $route: { name: 'Home' }
+      global: {
+        config: { warnHandler: () => {} },
+        mocks: { $route: { name: 'Home' } }
       }
     })
   })

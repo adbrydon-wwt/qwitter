@@ -1,16 +1,12 @@
-import { shallowMount, createLocalVue } from '@vue/test-utils'
+import { shallowMount } from '@vue/test-utils'
 import Error404 from 'src/pages/Error404.vue'
-
-const localVue = createLocalVue()
 
 describe('Error404.vue', () => {
   let wrapper
 
   beforeEach(() => {
     wrapper = shallowMount(Error404, {
-      localVue,
-      // Silence unknown-component warnings for Quasar elements
-      config: { silent: true }
+      global: { config: { warnHandler: () => {} } }
     })
   })
 
@@ -23,8 +19,6 @@ describe('Error404.vue', () => {
   })
 
   it('renders a q-btn element pointing to "/"', () => {
-    // In shallowMount without registered Quasar components, q-btn renders as
-    // an unknown custom element (not a stub), so we query the DOM directly.
     const btn = wrapper.find('q-btn')
     expect(btn.exists()).toBe(true)
     expect(btn.attributes('to')).toBe('/')
